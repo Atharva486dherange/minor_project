@@ -88,9 +88,104 @@ async function copyStudyNotes(button) {
     }
 }
 
-function updateMediaTranscript(text) {
-    const transcript = document.getElementById('media-transcript-text');
-    if (transcript) transcript.textContent = text || 'Create meeting notes to see the transcript here.';
+function transcriptTime(seconds) {
+    const whole = Math.floor(seconds);
+    const minutes = Math.floor(whole / 60);
+    const remainder = String(whole % 60).padStart(2, '0');
+    if (minutes < 60) return `${minutes}:${remainder}`;
+    return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${remainder}`;
+}
+
+function renderTranscriptRows(container, text, segments = [], player = null) {
+    container.replaceChildren();
+    const timed = (segments || []).filter(segment => Number.isFinite(segment.start) &&
+        Number.isFinite(segment.end) && segment.start >= 0 && segment.end > segment.start && segment.text);
+    if (!timed.length) {
+        container.textContent = text || 'Create meeting notes to see the transcript here.';
+        return [];
+    }
+    const list = workspaceNode('ol', 'timed-transcript');
+    const rows = timed.map(segment => {
+        const item = workspaceNode('li', '');
+        const row = workspaceNode(player ? 'button' : 'div', 'transcript-row');
+        row.append(workspaceNode('span', 'transcript-timestamp', transcriptTime(segment.start)),
+            workspaceNode('span', 'transcript-line', segment.text));
+        if (player) {
+            row.type = 'button';
+            row.addEventListener('click', () => { player.currentTime = segment.start; });
+        }
+        item.append(row);
+        list.append(item);
+        return { row, start: segment.start, end: segment.end };
+    });
+    container.append(list);
+    return rows;
+}
+
+let mediaTranscriptRows = [];
+let activeTranscriptRow = null;
+
+function syncTranscriptTime(player) {
+    const current = mediaTranscriptRows.find(segment =>
+        segment.start <= player.currentTime && player.currentTime < segment.end);
+    const next = current?.row || null;
+    if (next === activeTranscriptRow) return;
+    activeTranscriptRow?.removeAttribute('aria-current');
+    activeTranscriptRow = next;
+    if (!next) return;
+    next.setAttribute('aria-current', 'true');
+    const panel = document.getElementById('media-transcript-panel');
+    if (!panel.hidden && !player.paused) {
+        const rowBounds = next.getBoundingClientRect();
+        const panelBounds = panel.getBoundingClientRect();
+        if (rowBounds.top < panelBounds.top || rowBounds.bottom > panelBounds.bottom) {
+            panel.scrollTop += rowBounds.top - panelBounds.top - 8;
+        }
+    }
+}
+
+function updateMediaTranscript(text, segments) {
+    const player = document.querySelector('#media-native-player audio, #media-native-player video');
+    activeTranscriptRow = null;
+    mediaTranscriptRows = renderTranscriptRows(document.getElementById('media-transcript-text'), text, segments, player);
+    if (player) syncTranscriptTime(player);
+}
+
+function setTranscriptionStage(status, hasRecording) {
+    const progress = document.getElementById('transcription-progress');
+    progress.hidden = status === 'done';
+    progress.dataset.status = status;
+    const labels = ['queued', 'transcribing', 'summarizing'];
+    const index = labels.indexOf(status);
+    for (const step of progress.querySelectorAll('[data-transcription-stage]')) {
+        const stage = step.dataset.transcriptionStage;
+        step.hidden = stage === 'transcribing' && !hasRecording;
+        step.classList.toggle('is-complete', index > labels.indexOf(stage));
+        if (stage === status) step.setAttribute('aria-current', 'step');
+        else step.removeAttribute('aria-current');
+    }
+}
+
+function renderMeetingKeyPoints(result) {
+    const list = document.getElementById('meeting-key-points-list');
+    const decisions = (result.decisions || []).map(text => ['Decision', text]);
+    const actions = (result.action_items || []).map(item => ['Next step',
+        [item.task, item.owner && `Owner: ${item.owner}`, item.deadline && `Due: ${item.deadline}`].filter(Boolean).join(' · ')]);
+    const topics = (result.notes || []).filter(note => note.heading !== 'Raw Input')
+        .flatMap(note => (note.points || []).slice(0, 1).map(text => [note.heading, text]));
+    const unique = new Set();
+    const rows = [];
+    for (const [label, text] of [...decisions, ...actions, ...topics]) {
+        const key = text.trim().toLowerCase();
+        if (!key || unique.has(key)) continue;
+        unique.add(key);
+        const item = workspaceNode('li', '');
+        item.append(workspaceNode('span', 'key-point-label', label), workspaceNode('span', 'key-point-text', text));
+        rows.push(item);
+        if (rows.length === 4) break;
+    }
+    list.replaceChildren(...rows);
+    document.getElementById('meeting-key-points').hidden = rows.length === 0;
 }
 
 function syncMediaDock(view) {
@@ -102,6 +197,8 @@ function syncMediaDock(view) {
 function clearLocalMedia() {
     if (mediaSourceUrl) URL.revokeObjectURL(mediaSourceUrl);
     mediaSourceUrl = null;
+    mediaTranscriptRows = [];
+    activeTranscriptRow = null;
     document.getElementById('media-native-player').replaceChildren();
     document.getElementById('meeting-file').value = '';
     document.getElementById('meeting-file-name').classList.add('hidden');
@@ -125,6 +222,8 @@ function initializeLocalMedia() {
         player.controls = true;
         player.preload = 'metadata';
         player.src = mediaSourceUrl;
+        player.addEventListener('timeupdate', () => syncTranscriptTime(player));
+        player.addEventListener('seeked', () => syncTranscriptTime(player));
         player.setAttribute('aria-label', 'Local recording playback');
         holder.replaceChildren(player);
         document.getElementById('media-file-title').textContent = file.name;

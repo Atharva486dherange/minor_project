@@ -31,6 +31,7 @@ def create_job() -> str:
         "progress": "Job queued...",
         "result": None,
         "transcript": None,
+        "segments": [],
         "language": "en",
         "source_file": None,
         "error": None,
@@ -52,6 +53,10 @@ def _process_job(job_id: str, file_path: str, text_input: str, mode: str, origin
             from backend.core.transcriber import transcribe
             trans_res = transcribe(file_path)
             transcript = trans_res["text"]
+            JOBS[job_id]["segments"] = [
+                {"start": segment["start"], "end": segment["end"], "text": segment["text"].strip()}
+                for segment in trans_res.get("segments", []) if segment["text"].strip()
+            ]
             JOBS[job_id]["language"] = trans_res.get("language", "unknown")
         else:
             transcript = text_input.strip()
@@ -78,6 +83,7 @@ def _process_job(job_id: str, file_path: str, text_input: str, mode: str, origin
                 "key_terms": [],
                 "revision_questions": []
             }
+            short_res["transcript_segments"] = JOBS[job_id]["segments"]
             JOBS[job_id]["result"] = short_res
 
             save_note(
@@ -103,6 +109,7 @@ def _process_job(job_id: str, file_path: str, text_input: str, mode: str, origin
 
         result = run_pipeline(transcript, mode=mode, progress_cb=update_progress)
 
+        result["transcript_segments"] = JOBS[job_id]["segments"]
         JOBS[job_id]["result"] = result
         
         # A job is complete only once its result has been persisted.

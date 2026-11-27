@@ -282,12 +282,21 @@
                         <div class="flex items-center justify-between pt-1">
                             <div id="meeting-status-display" class="hidden text-xs font-mono text-accent flex items-center gap-2">
                                 <span class="w-2 h-2 rounded-full bg-accent animate-ping"></span>
-                                <span id="meeting-status-text">Processing audio...</span>
+                                <span id="meeting-status-text" role="status">Preparing recording…</span>
                             </div>
                             <button id="meeting-analyze-btn" onclick="analyzeMeetingContent()" class="ml-auto bg-accent hover:bg-accent-hover text-white px-5 py-2 rounded-tight text-xs font-medium transition flex items-center gap-2 shadow-sm">
                                 <span>Create meeting notes</span>
                                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                             </button>
+                        </div>
+
+                        <div id="transcription-progress" class="transcription-progress" hidden>
+                            <ol aria-label="Recording processing stages">
+                                <li data-transcription-stage="queued">Prepare source</li>
+                                <li data-transcription-stage="transcribing">Transcribe recording</li>
+                                <li data-transcription-stage="summarizing">Create meeting notes</li>
+                            </ol>
+                            <div class="transcription-progress-bar" aria-hidden="true"></div>
                         </div>
 
                         <!-- Meeting Results Area -->
@@ -357,6 +366,10 @@
                                         <span>⚡</span> Executive Summary
                                     </h4>
                                     <p id="m-res-summary" class="text-xs sm:text-sm text-slate-700 leading-relaxed"></p>
+                                    <section id="meeting-key-points" class="meeting-key-points" hidden aria-labelledby="meeting-key-points-heading">
+                                        <h4 id="meeting-key-points-heading">Key points</h4>
+                                        <ol id="meeting-key-points-list"></ol>
+                                    </section>
                                 </div>
 
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -993,7 +1006,13 @@ function switchView(viewName) {
 
             btn.disabled = true;
             statusDisplay.classList.remove('hidden');
-            statusText.innerText = "Initiating job...";
+            statusText.innerText = "Preparing your source…";
+            setTranscriptionStage('queued', Boolean(file));
+            if (file) {
+                updateMediaTranscript('Processing this recording. The transcript will appear when speech recognition finishes.');
+                document.getElementById('media-transcript-panel').hidden = false;
+                document.getElementById('media-transcript-toggle').setAttribute('aria-expanded', 'true');
+            }
 
             // Activate Laser Blur-Scan Transition
             if (cardContainer) cardContainer.classList.add('scanning-active');
@@ -1020,12 +1039,14 @@ function switchView(viewName) {
             } catch (err) {
                 alert(`Error: ${err.message}`);
                 btn.disabled = false;
-                statusDisplay.classList.add('hidden');
+                statusText.innerText = err.message;
+                setTranscriptionStage('failed', Boolean(file));
                 if (cardContainer) cardContainer.classList.remove('scanning-active');
             }
         }
 
         function pollMeetingJob(jobId, file) {
+            let transcriptShown = false;
             const statusText = document.getElementById('meeting-status-text');
             const cardContainer = document.getElementById('meeting-card-container');
 
@@ -1033,7 +1054,13 @@ function switchView(viewName) {
                 try {
                     const res = await fetch(`${API_URL}/jobs/${jobId}`);
                     const data = await res.json();
-                    statusText.innerText = data.progress || 'Processing...';
+                    if (!res.ok) throw new Error(data.error || 'Could not check progress.');
+                    statusText.innerText = data.progress || 'Processing…';
+                    if (!transcriptShown && file && file === meetingFile.files[0] && data.transcript) {
+                        updateMediaTranscript(data.transcript, data.segments);
+                        transcriptShown = true;
+                    }
+                    setTranscriptionStage(data.status, Boolean(file));
 
                     if (data.status === 'done') {
                         clearInterval(interval);
@@ -1041,9 +1068,6 @@ function switchView(viewName) {
                         document.getElementById('meeting-analyze-btn').disabled = false;
                         if (cardContainer) cardContainer.classList.remove('scanning-active');
                         currentNoteIds.meetings = jobId;
-                        if (file && file === meetingFile.files[0] && typeof updateMediaTranscript === 'function') {
-                            updateMediaTranscript(data.transcript);
-                        }
                         renderMeetingResults(data.result, data.transcript || '');
                         loadRecentWork();
                     } else if (data.status === 'failed') {
@@ -1053,7 +1077,10 @@ function switchView(viewName) {
                         statusText.innerText = `Failed: ${data.error}`;
                     }
                 } catch (e) {
-                    statusText.innerText = `Polling error: ${e.message}`;
+                    clearInterval(interval);
+                    document.getElementById('meeting-analyze-btn').disabled = false;
+                    setTranscriptionStage('failed', Boolean(file));
+                    statusText.innerText = e.message;
                     if (cardContainer) cardContainer.classList.remove('scanning-active');
                 }
             }, 1500);
@@ -1077,6 +1104,7 @@ function switchView(viewName) {
 
             document.getElementById('m-res-title').innerText = result.title || 'Meeting Minutes';
             document.getElementById('m-res-summary').innerText = result.summary || '';
+            renderMeetingKeyPoints(result);
 
             // Calculate Transformation Diff Metrics
             const rawWords = (rawTranscript && rawTranscript.trim()) 
@@ -1160,7 +1188,7 @@ function switchView(viewName) {
 
             // Populate Full Raw Transcript Pane
             const fullRawEl = document.getElementById('m-full-raw-transcript');
-            if (fullRawEl) fullRawEl.innerText = rawTranscript || 'Verbatim transcript captured during audio session.';
+            if (fullRawEl) renderTranscriptRows(fullRawEl, rawTranscript, result.transcript_segments);
 
             // Reset to executive briefing tab by default
             switchMeetingResultTab('exec');

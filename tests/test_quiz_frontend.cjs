@@ -104,3 +104,18 @@ evaluate('resetReaderSource()');
 assert.equal(reader.children[0].tag, 'article');
 assert.equal(document.getElementById('reader-source-name').textContent, 'Your source document');
 console.log('Passed source text, PDF preview, and source reset checks.');
+
+const transcript = document.getElementById('media-transcript-text');
+context.player = { currentTime: 0, paused: true };
+const rows = evaluate(`renderTranscriptRows(document.getElementById('media-transcript-text'), 'fallback', [
+    {start: 0, end: 4, text: 'First line'}, {start: 61, end: 65, text: '<b>Second line</b>'}
+], player)`);
+assert.equal(rows[1].row.children[0].textContent, '1:01');
+assert.equal(rows[1].row.children[1].textContent, '<b>Second line</b>');
+rows[1].row.handlers.click();
+assert.equal(context.player.currentTime, 61);
+evaluate(`renderTranscriptRows(document.getElementById('media-transcript-text'), 'Untimed source')`);
+assert.equal(transcript.textContent, 'Untimed source');
+evaluate(`renderMeetingKeyPoints({decisions:['Use the library'],action_items:[{task:'Email attendees',owner:'Meera',deadline:'Thursday'}]})`);
+assert.equal(document.getElementById('meeting-key-points-list').children[1].children[1].textContent, 'Email attendees · Owner: Meera · Due: Thursday');
+console.log('Passed transcript seeking, plain-text fallback, and summary highlight checks.');

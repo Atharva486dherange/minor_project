@@ -288,3 +288,27 @@ svg {flex-shrink:0}
   #media-native-player {order:3;flex:1 0 100%}
   .media-dock-label {flex:1}
 }
+
+
+/* Recording stages and timestamped transcript */
+.transcription-progress {border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:14px 16px;color:var(--ink-muted)}
+.transcription-progress ol {display:flex;gap:10px 24px;flex-wrap:wrap;list-style:none;margin:0;padding:0;font-size:13px}
+.transcription-progress li[aria-current=step] {color:var(--ink);font-weight:700}
+.transcription-progress li[aria-current=step]::before {content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--pin);margin-right:6px;vertical-align:2px}
+.transcription-progress li.is-complete {color:var(--accent)}
+.transcription-progress-bar {height:3px;overflow:hidden;margin-top:12px;border-radius:4px;background:var(--surface-muted)}
+.transcription-progress-bar::before {content:'';display:block;height:100%;width:32%;background:var(--pin);animation:transcription-scan 2s ease-in-out infinite alternate}
+.transcription-progress[data-status=failed] .transcription-progress-bar {display:none}
+@keyframes transcription-scan {from {transform:translateX(0)} to {transform:translateX(212%)}}
+.timed-transcript {list-style:none;margin:0;padding:0;white-space:normal}
+.timed-transcript li+li {border-top:1px solid var(--border-subtle)}
+.transcript-row {display:grid;grid-template-columns:4.4rem minmax(0,1fr);align-items:baseline;text-align:left;width:100%;gap:12px;padding:9px 12px;border:0;border-radius:5px;background:transparent;color:var(--ink);line-height:1.55;overflow-wrap:anywhere}
+button.transcript-row:hover {background:var(--surface-muted)}
+.transcript-row[aria-current=true] {background:var(--pin-tint);box-shadow:inset 3px 0 var(--pin)}
+.transcript-timestamp {font:600 12px 'DM Sans',system-ui,sans-serif;color:var(--pin);font-variant-numeric:tabular-nums}
+.meeting-key-points {margin-top:18px;padding:14px 16px;background:#f9eee1;border-left:3px solid var(--pin);border-radius:0 7px 7px 0}
+.meeting-key-points h4 {font-size:15px;font-weight:700;margin:0 0 7px}
+.meeting-key-points ol {margin:0;padding-left:20px;list-style:decimal}
+.meeting-key-points li {padding:5px 0;font-size:14px;line-height:1.55}
+.meeting-key-points li::marker {color:var(--pin);font-weight:700}
+.key-point-label {font-weight:700;color:var(--pin);margin-right:9px}

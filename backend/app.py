@@ -161,9 +161,11 @@ def get_job_route(job_id):
         "progress": job["progress"],
         "job_id": job_id
     }
+    if job["status"] in {"summarizing", "done", "failed"} and job.get("transcript") is not None:
+        response["transcript"] = job["transcript"]
+        response["segments"] = job.get("segments", [])
     if job["status"] == "done":
         response["result"] = job["result"]
-        response["transcript"] = job["transcript"]
         response["language"] = job["language"]
         response["source_file"] = job.get("source_file", "")
     elif job["status"] == "failed":
